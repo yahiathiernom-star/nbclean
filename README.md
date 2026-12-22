@@ -27,17 +27,31 @@ Once installed in the same environment as Jupyter, the extension is
 auto-enabled through a config file shipped with the package. Restart Jupyter
 and every notebook save is cleaned.
 
-Check that the server sees it:
+Check that it is active:
 
 ```bash
+nbclean --status
+# nbclean 0.1.0
+# jupyter_server: installed
+# config: /…/etc/jupyter/jupyter_server_config.d/nbclean.json (enabled)
+# active: yes
+
 jupyter server extension list
 # ... nbclean  enabled
 ```
 
 > Note: editable installs (`pip install -e .`) do not copy the auto-enable
-> config file. Use a regular `pip install .` (or copy
-> `jupyter-config/jupyter_server_config.d/nbclean.json` into your
-> `$PREFIX/etc/jupyter/jupyter_server_config.d/`).
+> config file. Run `nbclean --install-config` once (or use
+> `nbclean --install-config --user` to write to `~/.jupyter`), then restart
+> Jupyter.
+
+### Editable installs
+
+```bash
+pip install -e ".[dev]"
+nbclean --install-config   # copies the config into this environment
+nbclean --status           # should print: active: yes
+```
 
 ### Compatibility
 
@@ -52,6 +66,9 @@ Just save a notebook in Jupyter. To clean existing files by hand:
 ```bash
 nbclean notebook.ipynb              # clean in place
 nbclean --check notebook.ipynb      # exit 1 if it would change (CI)
+nbclean --status                   # is nbclean enabled for Jupyter?
+nbclean --install-config           # (re)install the auto-enable config
+nbclean --install-config --user    # ...into ~/.jupyter instead
 ```
 
 ## What gets removed
@@ -103,6 +120,23 @@ needs_cleaning(path) -> bool         # dry-run check, never writes
   rewrites it only when needed.
 - Any pre-existing post-save hook is chained, not replaced.
 - A cleaning error is logged and never breaks the save.
+
+## Troubleshooting
+
+- **`nbclean --status` says `active: no`** → run `nbclean --install-config`
+  (editable installs), or reinstall with `pip install .`, then restart
+  Jupyter.
+- **`jupyter server extension list` does not show nbclean** → Jupyter is not
+  using the same Python environment: install nbclean in the environment that
+  runs Jupyter (`pip install .` with the Jupyter interpreter).
+- **Notebooks are still saved with outputs** → restart the Jupyter server
+  after installing; the config is read at startup.
+- **Classic Notebook 6** is not supported; use Notebook 7+ or JupyterLab.
+- **Widgets disappear** → expected by default (widget state is volatile
+  metadata); keep it with a custom `CleanConfig(keep_notebook_metadata=...)`.
+- **A save failed with an nbclean error** → cleaning errors are logged and
+  never break a save, but a pre-existing post-save hook keeps its own
+  behaviour (including its errors).
 
 ## Development
 
