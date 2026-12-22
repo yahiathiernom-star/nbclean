@@ -81,6 +81,12 @@ def clean_file(path: str | os.PathLike[str], config: CleanConfig | None = None) 
         return False
     payload = json.dumps(cleaned, indent=1, ensure_ascii=False) + "\n"
     tmp_path = file_path.with_name(file_path.name + ".nbclean-tmp")
-    tmp_path.write_text(payload, encoding="utf-8")
-    os.replace(tmp_path, file_path)
+    mode = file_path.stat().st_mode
+    try:
+        tmp_path.write_text(payload, encoding="utf-8")
+        os.chmod(tmp_path, mode & 0o7777)
+        os.replace(tmp_path, file_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return True

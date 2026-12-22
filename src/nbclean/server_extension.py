@@ -28,13 +28,17 @@ def _load_jupyter_server_extension(serverapp: Any) -> None:
     def chained_hook(
         model: dict[str, Any], os_path: str, contents_manager: Any, **kwargs: Any
     ) -> None:
-        if callable(previous):
-            previous(
+        # The previous hook keeps its exact semantics (even its errors
+        # propagate to Jupyter as before), but cleaning always runs.
+        try:
+            if callable(previous):
+                previous(
+                    model=model, os_path=os_path, contents_manager=contents_manager, **kwargs
+                )
+        finally:
+            post_save_hook(
                 model=model, os_path=os_path, contents_manager=contents_manager, **kwargs
             )
-        post_save_hook(
-            model=model, os_path=os_path, contents_manager=contents_manager, **kwargs
-        )
 
     contents_manager.post_save_hook = chained_hook
     log = getattr(serverapp, "log", logger)
