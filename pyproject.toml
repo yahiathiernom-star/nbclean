@@ -43,8 +43,11 @@ Issues = "https://github.com/yahiathiernom-star/nbclean/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+nbclean = ["data/*.json"]
+
 [tool.setuptools.data-files]
-"etc/jupyter/jupyter_server_config.d" = ["jupyter-config/jupyter_server_config.d/nbclean.json"]
+"etc/jupyter/jupyter_server_config.d" = ["src/nbclean/data/nbclean.json"]
 
 [tool.ruff]
 line-length = 100
