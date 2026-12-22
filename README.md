@@ -34,6 +34,17 @@ jupyter server extension list
 # ... nbclean  enabled
 ```
 
+> Note: editable installs (`pip install -e .`) do not copy the auto-enable
+> config file. Use a regular `pip install .` (or copy
+> `jupyter-config/jupyter_server_config.d/nbclean.json` into your
+> `$PREFIX/etc/jupyter/jupyter_server_config.d/`).
+
+### Compatibility
+
+- Jupyter Notebook 7+ ✅ (tested end-to-end: save via the contents API)
+- JupyterLab 4.x ✅ (same Jupyter Server extension, tested end-to-end)
+- Classic Notebook 6 ❌ (not supported)
+
 ## Quick start
 
 Just save a notebook in Jupyter. To clean existing files by hand:
@@ -47,11 +58,22 @@ nbclean --check notebook.ipynb      # exit 1 if it would change (CI)
 
 | Item | Default |
 | --- | --- |
-| Cell outputs | removed |
+| Cell outputs (streams, images, errors, ...) | removed |
 | `execution_count` | reset to `null` |
 | Cell metadata | only `tags` kept |
 | Notebook metadata | only `kernelspec` and `language_info` kept |
+| Widgets state (`metadata.widgets`) | removed by default (kept with a custom `CleanConfig`) |
 | Sources, Markdown, attachments | preserved |
+
+Already-clean notebooks are never rewritten: `clean_file` compares the parsed
+content and leaves the bytes (and mtime) untouched when there is nothing to do.
+
+### Error handling
+
+- Malformed JSON, non-notebook JSON or undecodable files raise `ValueError`
+  (`UnicodeDecodeError`, a `ValueError` subclass) from the Python API.
+- The Jupyter hook logs a cleaning failure and never breaks a notebook save.
+- The CLI reports per-file errors and exits with code `2`.
 
 Customise with `CleanConfig`:
 
