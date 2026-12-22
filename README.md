@@ -2,6 +2,10 @@
 
 Automatically clean Jupyter notebooks when they are saved.
 
+- PyPI distribution: **`notebook-autoclean`**
+- Python import: **`nbclean`**
+- GitHub repository: [nbclean](https://github.com/yahiathiernom-star/nbclean)
+
 `nbclean` removes cell outputs, resets execution counters and drops volatile
 metadata the moment you save a notebook in Jupyter Notebook or JupyterLab.
 Your source code, Markdown and attachments are preserved, and already-clean
@@ -15,7 +19,14 @@ without you running anything manually.
 
 ## Installation
 
-Requires Python 3.10+. The package is not published on PyPI yet:
+Requires Python 3.10+.
+
+```bash
+pip install notebook-autoclean
+```
+
+Install it in the same Python environment that runs Jupyter. From a clone of
+the repository (development):
 
 ```bash
 git clone https://github.com/yahiathiernom-star/nbclean.git
@@ -23,9 +34,13 @@ cd nbclean
 pip install ".[jupyter]"
 ```
 
-Once installed in the same environment as Jupyter, the extension is
-auto-enabled through a config file shipped with the package. Restart Jupyter
-and every notebook save is cleaned.
+### Automatic activation
+
+The package ships a Jupyter Server config file
+(`jupyter_server_config.d/nbclean.json`). A regular pip install copies it into
+the environment's `etc/jupyter` directory, so the extension is enabled
+automatically: no command to run, nothing to configure. Restart Jupyter once
+after installation and every notebook save is cleaned.
 
 Check that it is active:
 
