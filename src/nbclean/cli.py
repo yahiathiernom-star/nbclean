@@ -79,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
     failed = 0
     dirty = 0
     for path in args.paths:
+        if path.suffix != ".ipynb":
+            failed += 1
+            print(f"error: {path}: not a notebook (.ipynb)", file=sys.stderr)
+            continue
         try:
             if args.check:
                 if needs_cleaning(path):
