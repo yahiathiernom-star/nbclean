@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from dataclasses import dataclass
 from importlib import resources
 from importlib.util import find_spec
@@ -99,20 +100,44 @@ def status() -> InstallStatus:
     )
 
 
+def _atomic_write(target: Path, payload: str) -> None:
+    """Write ``payload`` to ``target`` atomically, never through a symlink."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, 0o644)
+        # os.replace swaps the directory entry itself: a symlink at the target
+        # path is replaced, its destination is never written to.
+        os.replace(tmp_path, target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def install_config(user: bool = False) -> Path:
     """Copy the auto-enable config where Jupyter will read it.
 
     Defaults to the current environment (``sys.prefix``); ``user=True``
     targets the user config dir (``$JUPYTER_CONFIG_DIR`` or ``~/.jupyter``).
-    Returns the written path. Idempotent.
+    Returns the written path. Idempotent; a symlink at the target path is
+    replaced, never followed.
     """
     base = (Path(os.environ.get("JUPYTER_CONFIG_DIR") or Path.home() / ".jupyter")
             if user else Path(sys.prefix) / "etc" / "jupyter")
-    target_dir = base / CONFIG_DIR_NAME
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target = target_dir / CONFIG_FILE_NAME
+    target = base / CONFIG_DIR_NAME / CONFIG_FILE_NAME
     payload = packaged_config()
-    if target.is_file() and target.read_text(encoding="utf-8") == payload:
+    if (
+        target.is_file()
+        and not target.is_symlink()
+        and target.read_text(encoding="utf-8") == payload
+    ):
         return target
-    target.write_text(payload, encoding="utf-8")
+    _atomic_write(target, payload)
     return target

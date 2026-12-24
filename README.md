@@ -164,6 +164,14 @@ ruff check src tests
 pytest
 ```
 
+## Security
+
+Notebooks are treated as untrusted input: size-capped and structurally
+validated before cleaning, atomic writes through securely created temporary
+files, explicit symlink handling and a Jupyter hook that never breaks a save.
+See [SECURITY.md](SECURITY.md) for the threat model, the hardening details and
+how to report a vulnerability privately.
+
 ## Contributing
 
 Contributions are welcome. Open an issue first, keep commits in Conventional
