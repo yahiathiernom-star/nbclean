@@ -23,9 +23,13 @@ def post_save_hook(
     saves are ignored. Cleaning failures are logged, never raised, so a
     save can never be broken by nbclean.
     """
-    if not isinstance(model, dict) or model.get("type") != "notebook":
+    is_notebook = isinstance(model, dict) and model.get("type") == "notebook"
+    logger.debug("nbclean hook invoked: os_path=%s", os_path)
+    if not is_notebook:
+        logger.debug("nbclean:post_save_hook skipping: not a notebook model")
         return
     if not str(os_path).endswith(".ipynb"):
+        logger.debug("nbclean:post_save_hook skipping: not a .ipynb path")
         return
     try:
         rewritten = clean_file(os_path)

@@ -43,3 +43,5 @@ def _load_jupyter_server_extension(serverapp: Any) -> None:
     contents_manager.post_save_hook = chained_hook
     log = getattr(serverapp, "log", logger)
     log.info("nbclean: automatic notebook cleaning enabled on save")
+    # Debug: log the chained hook reference
+    logger.debug("nbclean: chained_hook registered: %s", chained_hook)
