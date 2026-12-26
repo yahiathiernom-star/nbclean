@@ -35,11 +35,21 @@ Notebooks are treated as untrusted input:
 
 Supply chain:
 
-- CI runs with read-only repository permissions and audits dependencies with
-  `pip-audit`; Dependabot keeps GitHub Actions and Python dependencies
+- CI runs with no default `GITHUB_TOKEN` permissions (`permissions: {}`),
+  grants only `contents: read` per job, pins all actions to commit SHAs,
+  disables persisted checkout credentials, and audits dependencies with a
+  pinned `pip-audit`. Dependabot keeps GitHub Actions and Python dependencies
   current.
-- When PyPI publishing is set up, use Trusted Publishing (OIDC) instead of
-  long-lived API tokens.
+- No mandatory runtime dependencies; dev tooling versions have minimum
+  bounds in `pyproject.toml` and CI pins its audit tool (no lockfile).
+- Versions 0.1.0 and 0.1.1 were published to PyPI with a long-lived API token
+  and have no OIDC provenance attestations. `.github/workflows/publish.yml`
+  is prepared for **PyPI Trusted Publishing (OIDC)**; to activate it, the
+  project owner must register the GitHub publisher on PyPI
+  (`notebook-autoclean`, owner `yahiathiernom-star`, repo `nbclean`,
+  workflow `publish.yml`, environment `pypi`) and create the `pypi`
+  environment in GitHub. Until then, that workflow is not usable and API
+  tokens should be rotated/limited.
 
 ## Known limitations
 
