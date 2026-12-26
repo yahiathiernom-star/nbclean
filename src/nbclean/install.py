@@ -67,13 +67,24 @@ def config_files() -> list[Path]:
 
 
 def is_enabled(path: Path) -> bool:
-    """True if the config file enables the nbclean extension."""
+    """True if the config file explicitly enables the nbclean extension.
+
+    Malformed JSON or unexpected nesting is treated as disabled instead of
+    raising, so ``nbclean --status`` never crashes on a corrupted config.
+    """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return False
-    extensions = data.get("ServerApp", {}).get("jpserver_extensions", {})
-    return bool(extensions.get(EXTENSION_KEY))
+    if not isinstance(data, dict):
+        return False
+    serverapp = data.get("ServerApp", {})
+    if not isinstance(serverapp, dict):
+        return False
+    extensions = serverapp.get("jpserver_extensions", {})
+    if not isinstance(extensions, dict):
+        return False
+    return extensions.get(EXTENSION_KEY) is True
 
 
 @dataclass(frozen=True)

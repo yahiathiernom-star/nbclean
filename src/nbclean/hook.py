@@ -31,8 +31,9 @@ def post_save_hook(
     if not str(os_path).endswith(".ipynb"):
         logger.debug("nbclean:post_save_hook skipping: not a .ipynb path")
         return
+    root = getattr(contents_manager, "root_dir", None) if contents_manager is not None else None
     try:
-        rewritten = clean_file(os_path)
+        rewritten = clean_file(os_path, root=root)
     except Exception:  # noqa: BLE001 - a hook must never break a save
         logger.exception("nbclean could not clean %s", os_path)
         return

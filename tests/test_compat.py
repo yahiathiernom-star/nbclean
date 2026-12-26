@@ -142,7 +142,10 @@ def test_malformed_json_raises_value_error(tmp_path: Path) -> None:
 
 def test_invalid_notebook_structure_raises_value_error(tmp_path: Path) -> None:
     path = tmp_path / "not-a-notebook.ipynb"
-    path.write_text(json.dumps({"cells": "nope"}), encoding="utf-8")
+    path.write_text(
+        json.dumps({"cells": "nope", "metadata": {}, "nbformat": 4, "nbformat_minor": 5}),
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError, match="cells"):
         clean_file(path)
 
