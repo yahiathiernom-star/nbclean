@@ -1,0 +1,4 @@
+# Every file in the repository requires review from the repository owner.
+# Combined with "Require review from Code Owners" in main's branch protection,
+# this ensures no contributor can approve a PR in place of the owner.
+* @yahiathiernom-star
