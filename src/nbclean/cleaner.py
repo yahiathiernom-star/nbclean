@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import tempfile
 from copy import deepcopy
@@ -19,35 +20,115 @@ Notebook = dict[str, Any]
 MAX_NOTEBOOK_BYTES = 100 * 1024 * 1024
 
 
+CELL_TYPES = frozenset({"code", "markdown", "raw"})
+OUTPUT_TYPES = frozenset({"execute_result", "display_data", "stream", "error"})
+CELL_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+TOP_LEVEL_KEYS = frozenset({"cells", "metadata", "nbformat", "nbformat_minor"})
+CELL_KEYS = {
+    "code": frozenset({"id", "cell_type", "metadata", "source", "outputs", "execution_count"}),
+    "markdown": frozenset({"id", "cell_type", "metadata", "source", "attachments"}),
+    "raw": frozenset({"id", "cell_type", "metadata", "source", "attachments"}),
+}
+
+
+def _is_int(value: object) -> bool:
+    """True for int but not bool (``bool`` is a subclass of ``int``)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_multiline_string(value: object) -> bool:
+    return isinstance(value, str) or (
+        isinstance(value, list) and all(isinstance(part, str) for part in value)
+    )
+
+
+def _validate_output(output: object, index: int, out_index: int) -> None:
+    where = f"Cell {index} output {out_index}"
+    if not isinstance(output, dict):
+        raise ValueError(f"{where} is not an object")
+    output_type = output.get("output_type")
+    if not isinstance(output_type, str) or not output_type:
+        raise ValueError(f"{where} has no valid 'output_type'")
+    if output_type == "stream":
+        if output.get("name") not in ("stdout", "stderr"):
+            raise ValueError(f"{where} has an invalid stream 'name'")
+        if not _is_multiline_string(output.get("text")):
+            raise ValueError(f"{where} has invalid stream 'text'")
+    elif output_type == "error":
+        if not isinstance(output.get("ename"), str) or not isinstance(output.get("evalue"), str):
+            raise ValueError(f"{where} has invalid 'ename'/'evalue'")
+        traceback = output.get("traceback")
+        if not isinstance(traceback, list) or not all(isinstance(x, str) for x in traceback):
+            raise ValueError(f"{where} has invalid 'traceback'")
+    elif output_type in ("execute_result", "display_data"):
+        if not isinstance(output.get("data"), dict) or not isinstance(output.get("metadata"), dict):
+            raise ValueError(f"{where} has invalid 'data'/'metadata'")
+        if output_type == "execute_result":
+            count = output.get("execution_count")
+            if count is not None and (not _is_int(count) or count < 0):
+                raise ValueError(f"{where} has invalid 'execution_count'")
+    elif not output_type.startswith("unrecognized_"):
+        raise ValueError(f"{where} has an unknown 'output_type'")
+
+
 def _validate(notebook: object) -> None:
-    """Reject anything that is not a well-formed notebook document."""
+    """Reject anything that is not a structurally valid nbformat 4 document."""
     if not isinstance(notebook, dict):
         raise ValueError("Notebook must be a JSON object (dict)")
+    unknown_top = set(notebook) - TOP_LEVEL_KEYS
+    if unknown_top:
+        raise ValueError(f"Notebook has unexpected keys: {sorted(unknown_top)}")
+    if not _is_int(notebook.get("nbformat")) or notebook["nbformat"] != 4:
+        raise ValueError("Notebook 'nbformat' must be 4")
+    minor = notebook.get("nbformat_minor")
+    if not _is_int(minor) or not 0 <= minor <= 5:
+        raise ValueError("Notebook 'nbformat_minor' must be an integer between 0 and 5")
+    if not isinstance(notebook.get("metadata"), dict):
+        raise ValueError("Notebook 'metadata' must be an object")
     cells = notebook.get("cells")
     if not isinstance(cells, list):
         raise ValueError("Notebook has no 'cells' list")
-    metadata = notebook.get("metadata", {})
-    if not isinstance(metadata, dict):
-        raise ValueError("Notebook 'metadata' must be an object")
     for index, cell in enumerate(cells):
         if not isinstance(cell, dict):
             raise ValueError(f"Cell {index} is not an object")
         cell_type = cell.get("cell_type")
-        if not isinstance(cell_type, str) or not cell_type:
+        if cell_type not in CELL_TYPES:
             raise ValueError(f"Cell {index} has no valid 'cell_type'")
-        source = cell.get("source")
-        valid_source = isinstance(source, str) or (
-            isinstance(source, list) and all(isinstance(part, str) for part in source)
-        )
-        if not valid_source:
+        unknown_cell = set(cell) - CELL_KEYS[cell_type]
+        if unknown_cell:
+            raise ValueError(f"Cell {index} has unexpected keys: {sorted(unknown_cell)}")
+        if not _is_multiline_string(cell.get("source")):
             raise ValueError(f"Cell {index} has an invalid 'source'")
-        if "metadata" in cell and not isinstance(cell["metadata"], dict):
+        if not isinstance(cell.get("metadata"), dict):
             raise ValueError(f"Cell {index} has an invalid 'metadata'")
-        if "outputs" in cell and not isinstance(cell["outputs"], list):
-            raise ValueError(f"Cell {index} has invalid 'outputs'")
-        execution_count = cell.get("execution_count")
-        if execution_count is not None and not isinstance(execution_count, int):
-            raise ValueError(f"Cell {index} has an invalid 'execution_count'")
+        cell_id = cell.get("id")
+        if minor >= 5 and not isinstance(cell_id, str):
+            raise ValueError(f"Cell {index} requires a valid 'id' in nbformat 4.5+")
+        if cell_id is not None and (
+            not isinstance(cell_id, str) or not CELL_ID_PATTERN.fullmatch(cell_id)
+        ):
+            raise ValueError(f"Cell {index} has an invalid 'id'")
+        if "attachments" in cell:
+            attachments = cell["attachments"]
+            if not isinstance(attachments, dict) or not all(
+                isinstance(mime_map, dict)
+                and all(_is_multiline_string(data) for data in mime_map.values())
+                for mime_map in attachments.values()
+            ):
+                raise ValueError(f"Cell {index} has invalid 'attachments'")
+        if cell_type == "code":
+            # nbformat requires 'outputs', but cleaned notebooks omit it;
+            # accept absence while strictly validating it when present.
+            if "outputs" in cell:
+                outputs = cell["outputs"]
+                if not isinstance(outputs, list):
+                    raise ValueError(f"Cell {index} has invalid 'outputs'")
+                for out_index, output in enumerate(outputs):
+                    _validate_output(output, index, out_index)
+            if "execution_count" in cell:
+                count = cell["execution_count"]
+                if count is not None and (not _is_int(count) or count < 0):
+                    raise ValueError(f"Cell {index} has an invalid 'execution_count'")
 
 
 def clean_notebook(notebook: Notebook, config: CleanConfig | None = None) -> Notebook:
@@ -90,7 +171,12 @@ def _read(path: Path) -> Notebook:
         )
     try:
         with path.open(encoding="utf-8") as handle:
-            data = json.load(handle)
+            payload = handle.read(MAX_NOTEBOOK_BYTES + 1)
+        if len(payload) > MAX_NOTEBOOK_BYTES:
+            raise ValueError(
+                f"Notebook is too large (> {MAX_NOTEBOOK_BYTES} bytes limit)"
+            )
+        data = json.loads(payload)
     except RecursionError as exc:
         raise ValueError("Notebook JSON is too deeply nested") from exc
     _validate(data)

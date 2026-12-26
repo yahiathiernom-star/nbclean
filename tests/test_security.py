@@ -21,6 +21,7 @@ def make_notebook() -> dict[str, Any]:
         "cells": [
             {
                 "cell_type": "code",
+                "id": "code-1",
                 "execution_count": 2,
                 "metadata": {"collapsed": False},
                 "outputs": [{"name": "stdout", "output_type": "stream", "text": ["hi\n"]}],
@@ -234,3 +235,90 @@ def test_symlink_inside_root_is_cleaned(tmp_path: Path) -> None:
     post_save_hook(model={"type": "notebook"}, os_path=str(link), contents_manager=contents_manager)
     assert link.is_symlink()
     assert "outputs" not in json.loads(target.read_text(encoding="utf-8"))["cells"][0]
+
+
+def valid_nb(**overrides: Any) -> dict[str, Any]:
+    """A minimal nbformat 4.5 notebook."""
+    nb: dict[str, Any] = {
+        "cells": [
+            {
+                "cell_type": "code",
+                "id": "code-1",
+                "metadata": {},
+                "source": ["1 + 1"],
+                "outputs": [{"output_type": "stream", "name": "stdout", "text": ["2\n"]}],
+                "execution_count": 1,
+            }
+        ],
+        "metadata": {},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    nb.update(overrides)
+    return nb
+
+
+def cell(**overrides: Any) -> dict[str, Any]:
+    """A minimal code cell."""
+    result: dict[str, Any] = {
+        "cell_type": "code",
+        "id": "c1",
+        "metadata": {},
+        "source": [],
+        "outputs": [],
+        "execution_count": None,
+    }
+    result.update(overrides)
+    return result
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"nbformat": 3},
+        {"nbformat": True},
+        {"nbformat_minor": 6},
+        {"nbformat_minor": False},
+        {"extra_top": 1},
+        {"cells": [cell(id="bad id!")]},
+        {"cells": [cell(cell_type="unknown")]},
+        {"cells": [{"cell_type": "markdown", "id": "c1", "metadata": {},
+                    "source": [], "outputs": []}]},
+        {"cells": [cell(id=None)]},
+        {"cells": [cell(execution_count=True)]},
+        {"cells": [cell(execution_count=-1)]},
+        {"cells": [cell(outputs=[{"output_type": "stream", "name": "stdin", "text": []}])]},
+        {"cells": [cell(outputs=[{"output_type": "error", "ename": "E", "evalue": "x",
+                                 "traceback": [1]}])]},
+        {"cells": [{"cell_type": "markdown", "id": "c1", "metadata": {}, "source": [],
+                    "attachments": {"a.png": {"image/png": 42}}}]},
+    ],
+)
+def test_nbformat_validation_rejects_malformed_documents(
+    mutation: dict[str, Any]
+) -> None:
+    """F-6: reject documents that violate the nbformat 4 structure."""
+    with pytest.raises(ValueError):
+        clean_notebook(valid_nb(**mutation))
+
+
+def test_nbformat_minor_4_without_ids_is_accepted() -> None:
+    """F-6: nbformat 4.4 and earlier do not require cell ids."""
+    nb = valid_nb(nbformat_minor=4)
+    del nb["cells"][0]["id"]
+    assert clean_notebook(nb)["cells"][0]["execution_count"] is None
+
+
+def test_cleaned_code_cell_without_outputs_is_accepted() -> None:
+    """F-6: nbclean's own cleaned files (no 'outputs' key) stay readable."""
+    nb = valid_nb()
+    del nb["cells"][0]["outputs"]
+    nb["cells"][0]["execution_count"] = None
+    assert clean_notebook(nb) == nb
+
+
+def test_unrecognized_output_type_is_accepted() -> None:
+    """F-6: forward-compatible nbformat unrecognized outputs are not rejected."""
+    nb = valid_nb()
+    nb["cells"][0]["outputs"] = [{"output_type": "unrecognized_foo"}]
+    assert clean_notebook(nb)["cells"][0].get("outputs") is None
