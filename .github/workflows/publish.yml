@@ -1,12 +1,6 @@
-# Prepared for PyPI Trusted Publishing (OIDC) — no API token stored in GitHub.
-# Prerequisites (manual, on PyPI):
-#   1. Settings -> Publishing -> Add a new trusted publisher for:
-#      PyPI project: notebook-autoclean
-#      Owner: yahiathiernom-star, Repository: nbclean
-#      Workflow: publish.yml, Environment: pypi
-#   2. Create the `pypi` environment in GitHub repository settings
-#      (optionally restrict it to the owner / protected main branch).
-# Until both are configured, this workflow will fail at the OIDC exchange.
+# PyPI Trusted Publishing (OIDC) — no API token stored in GitHub.
+# Registered publisher: notebook-autoclean, owner yahiathiernom-star,
+# repository nbclean, workflow publish.yml, environment pypi.
 
 name: Publish to PyPI
 
