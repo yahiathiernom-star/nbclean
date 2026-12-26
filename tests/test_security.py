@@ -322,3 +322,44 @@ def test_unrecognized_output_type_is_accepted() -> None:
     nb = valid_nb()
     nb["cells"][0]["outputs"] = [{"output_type": "unrecognized_foo"}]
     assert clean_notebook(nb)["cells"][0].get("outputs") is None
+
+
+def _clean_in_subprocess(path_str: str) -> bool:
+    """Module-level helper for multi-process concurrency testing."""
+    return clean_file(path_str)
+
+
+def test_multiprocess_concurrent_cleans_do_not_corrupt(tmp_path: Path) -> None:
+    """F-8: separate processes racing on one notebook must not corrupt it."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    notebook = write_notebook(tmp_path / "nb.ipynb")
+    before_mode = notebook.stat().st_mode & 0o777
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(_clean_in_subprocess, [str(notebook)] * 8))
+    assert all(result in (True, False) for result in results)
+    saved = json.loads(notebook.read_text(encoding="utf-8"))
+    assert "outputs" not in saved["cells"][0]
+    assert saved["cells"][0]["execution_count"] is None
+    assert (notebook.stat().st_mode & 0o777) == before_mode
+    assert leftovers(tmp_path) == []
+
+
+def test_failed_verification_keeps_original_and_cleans_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-8: a corrupted temp file must never replace the original."""
+    notebook = write_notebook(tmp_path / "nb.ipynb")
+    before = notebook.read_bytes()
+    real_json_load = cleaner.json.load
+
+    def broken_load(handle: Any) -> Any:
+        if "nbclean-tmp" in str(getattr(handle, "name", "")):
+            return {}
+        return real_json_load(handle)
+
+    monkeypatch.setattr(cleaner.json, "load", broken_load)
+    with pytest.raises(OSError, match="verification failed"):
+        clean_file(notebook)
+    assert notebook.read_bytes() == before
+    assert leftovers(tmp_path) == []

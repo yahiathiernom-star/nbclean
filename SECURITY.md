@@ -23,8 +23,10 @@ Notebooks are treated as untrusted input:
   same directory), verifies the payload parses back, preserves the original
   file permissions, then atomically replaces the file (`os.replace`).
 - Symlinked notebook paths are resolved, so the real file is cleaned and the
-  link is preserved. Config installation replaces a symlink instead of
-  following it.
+  link is preserved. When called from Jupyter, cleaning is strictly confined
+  to the contents manager's `root_dir`: the resolved target (and its parent
+  directory, re-checked just before replacement) must stay inside that root.
+  Config installation replaces a symlink instead of following it.
 - The Jupyter post-save hook only touches `.ipynb` files reported as
   notebooks by the contents manager, chains any existing hook, and never lets
   a cleaning error break a save.
@@ -41,8 +43,20 @@ Supply chain:
 
 ## Known limitations
 
-- A local attacker with write access to the notebook directory could still
-  race the read/replace window (TOCTOU); nbclean aborts if the target inode
-  changed, but local filesystem races cannot be fully eliminated in Python.
+- **Local TOCTOU**: a local attacker with write access to the notebook
+  directory (or an ancestor directory) can still race the read → write →
+  replace sequence. nbclean mitigates this by checking the target inode before
+  `os.replace`, retrying up to 3 times, and re-checking containment inside
+  `root_dir`, but Python cannot eliminate local filesystem races entirely.
+  In particular, a world-writable source file (`0o666`) causes its temporary
+  replacement file to inherit those permissions for a short window before
+  `os.replace`; the round-trip verification catches content tampering before
+  replacement but not a last-instant swap after that check.
+- **Concurrency coverage**: tested with 8 threads and 4 separate processes on
+  the same file; multi-host filesystems (NFS) and adversarial local attackers
+  are not covered by the test suite.
+- **Direct CLI / Python API calls**: `root` confinement applies to Jupyter
+  saves (`root_dir`). Direct `nbclean <path>` or `clean_file(path)` calls do
+  not set a root and will clean the resolved symlink target.
 - Notebook *content* is preserved as-is: cleaning does not sanitize malicious
   cell sources (executing a notebook is Jupyter's job, not nbclean's).
