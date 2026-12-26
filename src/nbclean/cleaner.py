@@ -97,24 +97,51 @@ def _read(path: Path) -> Notebook:
     return data
 
 
-def needs_cleaning(path: str | os.PathLike[str], config: CleanConfig | None = None) -> bool:
+def _resolve_within_root(path: Path, root: Path | None) -> Path:
+    """Resolve ``path`` and enforce that the real target stays inside ``root``.
+
+    Symlinks in the path (including the final component) are followed so that
+    a symlink cannot redirect cleaning outside an allowed directory such as
+    Jupyter's ``root_dir``.
+    """
+    real_path = path.resolve(strict=True)
+    if root is not None:
+        real_root = root.resolve(strict=True)
+        if not real_path.is_relative_to(real_root):
+            raise ValueError(
+                f"Notebook {path} resolves outside the allowed root {real_root}"
+            )
+    return real_path
+
+
+def needs_cleaning(
+    path: str | os.PathLike[str],
+    config: CleanConfig | None = None,
+    root: str | os.PathLike[str] | None = None,
+) -> bool:
     """Return ``True`` if cleaning ``path`` would change it (never writes)."""
-    notebook = _read(Path(path).resolve(strict=True))
+    root_path = Path(root).resolve(strict=True) if root is not None else None
+    notebook = _read(_resolve_within_root(Path(path), root_path))
     return clean_notebook(notebook, config) != notebook
 
 
-def clean_file(path: str | os.PathLike[str], config: CleanConfig | None = None) -> bool:
+def clean_file(
+    path: str | os.PathLike[str],
+    config: CleanConfig | None = None,
+    root: str | os.PathLike[str] | None = None,
+) -> bool:
     """Clean a notebook file in place.
 
     The file is only rewritten when something actually changed. The rewrite is
     atomic: a securely created temporary file (unpredictable name, same
     directory) is verified, given the original permissions, then replaced with
     ``os.replace``. Symlinked paths are resolved first so the real file is
-    cleaned and the link preserved. Concurrent replacements are detected and
+    cleaned and the link preserved; when ``root`` is provided, the resolved
+    target must stay within it. Concurrent replacements are detected and
     retried on the fresh content. Returns ``True`` when the file was rewritten.
     """
-    file_path = Path(path)
-    real_path = file_path.resolve(strict=True)
+    root_path = Path(root).resolve(strict=True) if root is not None else None
+    real_path = _resolve_within_root(Path(path), root_path)
     for _attempt in range(3):
         before = real_path.stat()
         notebook = _read(real_path)
@@ -140,6 +167,12 @@ def clean_file(path: str | os.PathLike[str], config: CleanConfig | None = None) 
             after = real_path.stat()
             if (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino):
                 continue  # replaced by someone else: retry on the fresh content
+            # Re-check containment: a directory component could have been
+            # swapped for a symlink between the initial resolution and replace.
+            if root_path is not None and not real_path.parent.resolve(
+                strict=True
+            ).is_relative_to(root_path):
+                raise ValueError(f"{real_path} moved outside the allowed root")
             os.replace(tmp_path, real_path)
             return True
         finally:

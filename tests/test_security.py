@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from nbclean import cleaner
-from nbclean.cleaner import clean_file, clean_notebook
+from nbclean.cleaner import clean_file, clean_notebook, needs_cleaning
 from nbclean.cli import main
 from nbclean.install import CONFIG_DIR_NAME, CONFIG_FILE_NAME, install_config, packaged_config
 
@@ -179,3 +179,58 @@ def test_no_temporary_files_leak_after_success(tmp_path: Path) -> None:
     assert clean_file(notebook) is True
     assert leftovers(tmp_path) == []
     assert os.listdir(tmp_path) == ["nb.ipynb"]
+
+
+def test_symlink_outside_jupyter_root_is_refused(tmp_path: Path) -> None:
+    """F-2: a .ipynb symlink in Jupyter root must not modify an outside file."""
+    from types import SimpleNamespace
+
+    from nbclean.hook import post_save_hook
+
+    root = tmp_path / "jupyter_root"
+    root.mkdir()
+    outside = write_notebook(tmp_path / "outside.ipynb")
+    before = outside.read_bytes()
+    link = root / "link.ipynb"
+    link.symlink_to(outside)
+    contents_manager = SimpleNamespace(root_dir=str(root))
+
+    post_save_hook(model={"type": "notebook"}, os_path=str(link), contents_manager=contents_manager)
+    assert outside.read_bytes() == before
+    with pytest.raises(ValueError, match="outside the allowed root"):
+        clean_file(link, root=root)
+    assert outside.read_bytes() == before
+    with pytest.raises(ValueError, match="outside the allowed root"):
+        needs_cleaning(link, root=root)
+
+
+def test_directory_symlink_outside_root_is_refused(tmp_path: Path) -> None:
+    """F-2: a symlinked subdirectory escaping root is also refused."""
+    root = tmp_path / "jupyter_root"
+    root.mkdir()
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    outside = write_notebook(outside_dir / "nb.ipynb")
+    before = outside.read_bytes()
+    (root / "sub").symlink_to(outside_dir, target_is_directory=True)
+    with pytest.raises(ValueError, match="outside the allowed root"):
+        clean_file(root / "sub" / "nb.ipynb", root=root)
+    assert outside.read_bytes() == before
+
+
+def test_symlink_inside_root_is_cleaned(tmp_path: Path) -> None:
+    """F-2: legitimate symlinks whose target stays inside root still work."""
+    from types import SimpleNamespace
+
+    from nbclean.hook import post_save_hook
+
+    root = tmp_path / "jupyter_root"
+    root.mkdir()
+    target = write_notebook(root / "real.ipynb")
+    link = root / "link.ipynb"
+    link.symlink_to(target)
+    contents_manager = SimpleNamespace(root_dir=str(root))
+
+    post_save_hook(model={"type": "notebook"}, os_path=str(link), contents_manager=contents_manager)
+    assert link.is_symlink()
+    assert "outputs" not in json.loads(target.read_text(encoding="utf-8"))["cells"][0]
