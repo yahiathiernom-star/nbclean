@@ -1,0 +1,120 @@
+# Temporary diagnostic workflow: GitHub Actions -> PyPI Trusted Publishing.
+# NO upload, NO twine upload, NO pypa/gh-action-pypi-publish.
+#
+# Important limitation: PyPI binds a Trusted Publisher to the exact workflow
+# filename (`publish.yml`). This diagnostic workflow is named `oidc-test.yml`,
+# so PyPI is expected to refuse the mint-token exchange with a "no matching
+# trusted publisher" error. That still proves:
+#   1. GitHub issues an OIDC token with `aud=pypi` in environment `pypi`;
+#   2. The identity claims match the repository/owner/environment;
+#   3. PyPI verifies the GitHub OIDC JWT and evaluates its claims.
+# A *successful* PyPI exchange without upload is only possible from a workflow
+# literally named `publish.yml` (the registered publisher filename).
+
+name: OIDC Trusted Publishing check (no upload)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  oidc-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Discover PyPI OIDC audience
+        id: audience
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          with urllib.request.urlopen("https://pypi.org/_/oidc/audience", timeout=10) as resp:
+              audience = json.load(resp)["audience"]
+          print(f"PyPI OIDC audience: {audience}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"audience={audience}\n")
+          PY
+
+      - name: Request GitHub OIDC token (masked)
+        id: oidc
+        env:
+          AUDIENCE: ${{ steps.audience.outputs.audience }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=" + os.environ["AUDIENCE"]
+          req = urllib.request.Request(url, headers={
+              "Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+          })
+          with urllib.request.urlopen(req, timeout=10) as resp:
+              token = json.load(resp)["value"]
+          print(f"::add-mask::{token}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write("token_present=true\n")
+          with open(os.environ["GITHUB_ENV"], "a") as fh:
+              fh.write("OIDC_TOKEN=" + token + "\n")
+          print("GitHub OIDC token obtained and masked (value not printed)")
+          PY
+
+      - name: Verify OIDC identity and claims (no token in logs)
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, sys
+          token = os.environ["OIDC_TOKEN"]
+          payload = token.split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+          expected = {
+              "iss": "https://token.actions.githubusercontent.com",
+              "aud": os.environ["AUDIENCE"],
+              "repository": "yahiathiernom-star/nbclean",
+              "repository_owner": "yahiathiernom-star",
+              "environment": "pypi",
+              "workflow": "oidc-test.yml",
+          }
+          ok = True
+          for key, want in expected.items():
+              got = claims.get(key)
+              status = "OK" if got == want else "MISMATCH"
+              if got != want:
+                  ok = False
+              print(f"claim {key}: {got} [{status}]")
+          for key in ("repository_owner_id", "repository_id", "event_name", "ref", "sha",
+                      "job_workflow_ref", "run_id", "actor"):
+              print(f"claim {key}: {claims.get(key)}")
+          if not ok or not claims.get("repository_owner_id"):
+              sys.exit(1)
+          print("OIDC identity and claims verified (token never printed)")
+          PY
+        env:
+          AUDIENCE: ${{ steps.audience.outputs.audience }}
+
+      - name: Attempt PyPI mint-token exchange (identity only, no upload)
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+          body = json.dumps({"token": os.environ["OIDC_TOKEN"]}).encode()
+          req = urllib.request.Request(
+              "https://pypi.org/_/oidc/mint-token", data=body,
+              headers={"Content-Type": "application/json"}, method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  data = json.load(resp)
+          except urllib.error.HTTPError as exc:
+              print(f"PyPI /_/oidc/mint-token: HTTP {exc.code}")
+              try:
+                  payload = json.load(exc)
+                  for err in payload.get("errors", []):
+                      print(f"  - {err.get('code')}: {err.get('description')}")
+              except Exception:
+                  print("  (non-JSON error body)")
+              print("Expected for oidc-test.yml: PyPI publisher is registered for publish.yml")
+              raise SystemExit(1)
+          token = data.get("token")
+          if token:
+              print(f"::add-mask::{token}")
+          print("PyPI /_/oidc/mint-token: HTTP 200 (short-lived token minted, masked, never used)")
+          PY
