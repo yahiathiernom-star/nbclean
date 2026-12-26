@@ -10,4 +10,4 @@ try:
 
     __version__ = _dist_version("notebook-autoclean")
 except Exception:  # pragma: no cover - source checkout without installed metadata
-    __version__ = "0.1.1"
+    __version__ = "0.1.2"
