@@ -74,7 +74,7 @@ jobs:
               "repository": "yahiathiernom-star/nbclean",
               "repository_owner": "yahiathiernom-star",
               "environment": "pypi",
-              "workflow": "oidc-test.yml",
+              "workflow": "OIDC Trusted Publishing check (no upload)",
           }
           ok = True
           for key, want in expected.items():
@@ -84,9 +84,12 @@ jobs:
                   ok = False
               print(f"claim {key}: {got} [{status}]")
           for key in ("repository_owner_id", "repository_id", "event_name", "ref", "sha",
-                      "job_workflow_ref", "run_id", "actor"):
+                      "workflow_ref", "job_workflow_ref", "run_id", "actor"):
               print(f"claim {key}: {claims.get(key)}")
-          if not ok or not claims.get("repository_owner_id"):
+          expected_ref = "yahiathiernom-star/nbclean/.github/workflows/oidc-test.yml@"
+          ref_ok = str(claims.get("job_workflow_ref", "")).startswith(expected_ref)
+          print(f"claim job_workflow_ref filename: {'OK' if ref_ok else 'MISMATCH'}")
+          if not ok or not ref_ok or not claims.get("repository_owner_id"):
               sys.exit(1)
           print("OIDC identity and claims verified (token never printed)")
           PY
