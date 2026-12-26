@@ -106,3 +106,27 @@ def test_cli_install_config_and_status(
 def test_cli_requires_paths_or_action() -> None:
     with pytest.raises(SystemExit):
         main([])
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "[]",
+        '"text"',
+        "null",
+        '{"ServerApp": "oops"}',
+        '{"ServerApp": []}',
+        '{"ServerApp": {"jpserver_extensions": []}}',
+        '{"ServerApp": {"jpserver_extensions": "oops"}}',
+        '{"ServerApp": {"jpserver_extensions": {"nbclean.server_extension": "true"}}}',
+        '{"ServerApp": {"jpserver_extensions": {"nbclean.server_extension": 1}}}',
+    ],
+)
+def test_is_enabled_handles_malformed_config(
+    config_home: Path, payload: str
+) -> None:
+    """F-5: malformed config must return False, never raise."""
+    path = config_home / CONFIG_DIR_NAME / "weird.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(payload, encoding="utf-8")
+    assert is_enabled(path) is False
