@@ -4,7 +4,9 @@ All notable changes to `notebook-autoclean` (import name: `nbclean`) are documen
 
 ## 0.1.2
 
-Security audit follow-up (findings F-1 to F-8), supply-chain hardening and release automation.
+Security audit follow-up (findings F-1 to F-8), supply-chain hardening and
+release automation. Published to PyPI via GitHub Actions Trusted Publishing
+(OIDC) with PEP 740 provenance attestations for both distributions.
 
 ### Fixed
 - **F-2**: confine notebook cleaning to the Jupyter contents manager's `root_dir`
@@ -25,11 +27,11 @@ Security audit follow-up (findings F-1 to F-8), supply-chain hardening and relea
 - **F-3**: GitHub Actions pinned to commit SHAs, `permissions: {}` by default
   with per-job least privilege, `persist-credentials: false`, job timeouts,
   pinned `pip-audit`.
-- **F-7**: prepared `.github/workflows/publish.yml` for PyPI Trusted Publishing
-  (OIDC, no API token), included `SECURITY.md` in the sdist, documented TOCTOU
-  limits.
-- **F-1**: prepared `CODEOWNERS`, `branch-protection.json` and
-  `docs/BRANCH_PROTECTION.md` for owner-controlled protection of `main`.
+- **F-7**: activated `.github/workflows/publish.yml` for PyPI Trusted
+  Publishing (OIDC, no API token), included `SECURITY.md` and `CHANGELOG.md`
+  in the sdist, documented TOCTOU limits.
+- **F-1**: documented `CODEOWNERS`, `branch-protection.json` and
+  `docs/BRANCH_PROTECTION.md`; owner applied branch protection on `main`.
 - 98 passing tests (up from 66).
 
 ## 0.1.1
