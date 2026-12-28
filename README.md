@@ -1,10 +1,16 @@
 # nbclean
 
-Automatically clean Jupyter notebooks when they are saved.
+[![PyPI version](https://img.shields.io/pypi/v/notebook-autoclean.svg)](https://pypi.org/project/notebook-autoclean/)
+[![Python versions](https://img.shields.io/pypi/pyversions/notebook-autoclean.svg)](https://pypi.org/project/notebook-autoclean/)
+[![License: MIT](https://img.shields.io/pypi/l/notebook-autoclean.svg)](https://github.com/yahiathiernom-star/nbclean/blob/main/LICENSE)
+[![CI](https://github.com/yahiathiernom-star/nbclean/actions/workflows/ci.yml/badge.svg)](https://github.com/yahiathiernom-star/nbclean/actions/workflows/ci.yml)
 
-- PyPI distribution: **`notebook-autoclean`**
+Automatically clean Jupyter notebooks when they are saved (current release: **0.1.2**).
+
+- PyPI distribution: **[`notebook-autoclean`](https://pypi.org/project/notebook-autoclean/)**
 - Python import: **`nbclean`**
-- GitHub repository: [nbclean](https://github.com/yahiathiernom-star/nbclean)
+- GitHub repository: [yahiathiernom-star/nbclean](https://github.com/yahiathiernom-star/nbclean)
+- Documentation: [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md)
 
 `nbclean` removes cell outputs, resets execution counters and drops volatile
 metadata the moment you save a notebook in Jupyter Notebook or JupyterLab.
@@ -23,6 +29,8 @@ Requires Python 3.10+.
 
 ```bash
 pip install notebook-autoclean
+# or pin the current release:
+pip install notebook-autoclean==0.1.2
 ```
 
 Install it in the same Python environment that runs Jupyter. From a clone of
@@ -46,13 +54,13 @@ Check that it is active:
 
 ```bash
 nbclean --status
-# nbclean 0.1.0
+# nbclean 0.1.2
 # jupyter_server: installed
 # config: /…/etc/jupyter/jupyter_server_config.d/nbclean.json (enabled)
 # active: yes
 
 jupyter server extension list
-# ... nbclean  enabled
+# ... nbclean.server_extension  OK
 ```
 
 > Note: editable installs (`pip install -e .`) do not copy the auto-enable
@@ -70,9 +78,16 @@ nbclean --status           # should print: active: yes
 
 ### Compatibility
 
-- Jupyter Notebook 7+ ✅ (tested end-to-end: save via the contents API)
-- JupyterLab 4.x ✅ (same Jupyter Server extension, tested end-to-end)
-- Classic Notebook 6 ❌ (not supported)
+- **Python**: `>=3.10` (declared in `pyproject.toml`; CI runs on 3.10, 3.11 and
+  3.12; end-to-end save tests also verified on Python 3.15.3).
+- **Jupyter Server**: `>=2.0` (optional `[jupyter]` extra; verified on 2.21.3).
+- **Jupyter Notebook 7+** ✅ (verified end-to-end on Notebook 7.7.0 via the
+  contents API: `PUT /api/contents/...`).
+- **JupyterLab 4.x** ✅ (same Jupyter Server extension; verified end-to-end on
+  JupyterLab 4.7.0).
+- **Classic Notebook 6** ❌ (not supported).
+- No mandatory runtime dependencies; `nbclean` uses only the Python standard
+  library at runtime.
 
 ## Quick start
 
@@ -84,6 +99,7 @@ nbclean --check notebook.ipynb      # exit 1 if it would change (CI)
 nbclean --status                   # is nbclean enabled for Jupyter?
 nbclean --install-config           # (re)install the auto-enable config
 nbclean --install-config --user    # ...into ~/.jupyter instead
+nbclean --version                  # show the installed version
 ```
 
 ## What gets removed
@@ -115,6 +131,18 @@ from nbclean import CleanConfig, clean_notebook
 config = CleanConfig(strip_outputs=False)
 cleaned = clean_notebook(notebook_dict, config)
 ```
+
+`CleanConfig` options (all optional, frozen dataclass):
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `strip_outputs` | `True` | Remove all cell outputs |
+| `reset_execution_counts` | `True` | Set every `execution_count` to `None` |
+| `keep_cell_metadata` | `{"tags"}` | Cell metadata keys preserved |
+| `keep_notebook_metadata` | `{"kernelspec", "language_info"}` | Notebook metadata keys preserved |
+
+Notebooks larger than `MAX_NOTEBOOK_BYTES` (100 MB) or with malformed
+nbformat 4 structure are rejected with `ValueError`.
 
 ## Python API
 
@@ -161,8 +189,15 @@ cd nbclean
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 ruff check src tests
-pytest
+pytest                       # 98 tests
+pip install pip-audit && pip-audit
+python -m build
+python -m twine check dist/*
 ```
+
+Pull requests must pass the CI workflows (`.github/workflows/ci.yml`). See
+[SECURITY.md](SECURITY.md) for the threat model and
+[CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Security
 
